@@ -49,6 +49,7 @@ const Canvas: React.FC<CanvasProps> = ({
 
   return (
     <div 
+        id="printable-page"
         className="relative mx-auto transition-all duration-300 shadow-[0_4px_30px_rgba(0,0,0,0.08)] bg-white"
         style={{
             // The wrapper size matches the scaled size of the content

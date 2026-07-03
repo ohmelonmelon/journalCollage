@@ -22,7 +22,15 @@ const GridCell: React.FC<GridCellProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
-  const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
+  const [dragPosition, setDragPosition] = useState<{ x: number; y: number } | null>(null);
+  const dragRef = useRef<{
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    startX: number;
+    startY: number;
+  } | null>(null);
+  const dragPositionRef = useRef<{ x: number; y: number } | null>(null);
 
   // Use clientWidth/Height for local coordinates. 
   // getBoundingClientRect() is affected by parent transforms (zoom), which breaks internal offset calculations.
@@ -105,16 +113,65 @@ const GridCell: React.FC<GridCellProps> = ({
       }
   }, [photoData, id, onUpdate]);
 
-  const handleMouseDown = (e: React.MouseEvent) => {
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.stopPropagation();
     onSelect(id);
     
-    if (!photoData?.imageUrl) {
-        return;
-    }
+    if (!photoData?.imageUrl || !e.isPrimary || e.button !== 0) return;
 
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const position = { x: photoData.x || 0, y: photoData.y || 0 };
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startX: position.x,
+      startY: position.y,
+    };
+    dragPositionRef.current = position;
+    setDragPosition(position);
     setIsDragging(true);
-    setDragStart({ x: e.clientX - (photoData.x || 0), y: e.clientY - (photoData.y || 0) });
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId || !photoData) return;
+
+    const container = containerRef.current;
+    if (!container) return;
+
+    const { width: cellW, height: cellH } = getLocalDimensions();
+    const rect = container.getBoundingClientRect();
+    const screenScale = cellW > 0 ? rect.width / cellW : 1;
+    const imgW = photoData.nativeWidth * photoData.scale;
+    const imgH = photoData.nativeHeight * photoData.scale;
+
+    const next = {
+      x: Math.min(0, Math.max(cellW - imgW, drag.startX + (e.clientX - drag.startClientX) / screenScale)),
+      y: Math.min(0, Math.max(cellH - imgH, drag.startY + (e.clientY - drag.startClientY) / screenScale)),
+    };
+
+    dragPositionRef.current = next;
+    setDragPosition(next);
+  };
+
+  const finishDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+
+    const finalPosition = dragPositionRef.current;
+    dragRef.current = null;
+    dragPositionRef.current = null;
+    setIsDragging(false);
+    setDragPosition(null);
+
+    if (
+      finalPosition &&
+      (finalPosition.x !== drag.startX || finalPosition.y !== drag.startY)
+    ) {
+      onUpdate(id, finalPosition);
+    }
   };
   
   const handleClick = (e: React.MouseEvent) => {
@@ -199,52 +256,10 @@ const GridCell: React.FC<GridCellProps> = ({
     };
   }, [handleWheel]);
 
-
-  useEffect(() => {
-    const handleGlobalMouseMove = (e: MouseEvent) => {
-      if (!isDragging || !photoData) return;
-
-      const { width: cellW, height: cellH } = getLocalDimensions();
-      const imgW = photoData.nativeWidth;
-      const imgH = photoData.nativeHeight;
-      const scale = photoData.scale;
-
-      let newX = e.clientX - dragStart.x;
-      let newY = e.clientY - dragStart.y;
-
-      const minX = cellW - (imgW * scale);
-      const maxX = 0;
-      const minY = cellH - (imgH * scale);
-      const maxY = 0;
-
-      // Soft constraints or hard constraints? Hard for "No White Space"
-      if (newX < minX) newX = minX;
-      if (newX > maxX) newX = maxX;
-      if (newY < minY) newY = minY;
-      if (newY > maxY) newY = maxY;
-
-      onUpdate(id, { x: newX, y: newY });
-    };
-
-    const handleGlobalMouseUp = () => {
-      setIsDragging(false);
-    };
-
-    if (isDragging) {
-      window.addEventListener('mousemove', handleGlobalMouseMove);
-      window.addEventListener('mouseup', handleGlobalMouseUp);
-    }
-
-    return () => {
-      window.removeEventListener('mousemove', handleGlobalMouseMove);
-      window.removeEventListener('mouseup', handleGlobalMouseUp);
-    };
-  }, [isDragging, dragStart, photoData, id, onUpdate]);
-
-
   return (
     <div
       ref={containerRef}
+      draggable={false}
       className={`
         relative overflow-hidden cursor-pointer bg-white group select-none
         transition-shadow duration-200
@@ -255,7 +270,10 @@ const GridCell: React.FC<GridCellProps> = ({
         height: `${preset.cellHeightMm}mm`,
         border: '0.2pt solid #D3D3D3' 
       }}
-      onMouseDown={handleMouseDown}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={finishDrag}
+      onPointerCancel={finishDrag}
       onClick={handleClick}
     >
       <input
@@ -273,9 +291,10 @@ const GridCell: React.FC<GridCellProps> = ({
           draggable={false}
           className="absolute max-w-none origin-top-left touch-none"
           style={{
-            transform: `translate(${photoData.x}px, ${photoData.y}px)`,
+            transform: `translate(${dragPosition?.x ?? photoData.x}px, ${dragPosition?.y ?? photoData.y}px)`,
             width: `${photoData.nativeWidth * photoData.scale}px`,
             height: `${photoData.nativeHeight * photoData.scale}px`,
+            willChange: isDragging ? 'transform' : 'auto',
           }}
         />
       ) : (

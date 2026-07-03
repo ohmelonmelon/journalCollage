@@ -33,6 +33,19 @@ export const injectPrintStyles = (preset: PresetConfig) => {
       #printable-canvas, #printable-canvas * {
         visibility: visible;
       }
+
+      /* Keep the outer page frame at the real paper size.
+         Some browsers otherwise size the PDF from the screen-scaled wrapper. */
+      #printable-page {
+        position: relative !important;
+        width: ${preset.paperWidthMm}mm !important;
+        height: ${preset.paperHeightMm}mm !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        overflow: hidden !important;
+        box-shadow: none !important;
+        background: white !important;
+      }
       
       #printable-canvas {
         position: fixed !important;
@@ -50,6 +63,11 @@ export const injectPrintStyles = (preset: PresetConfig) => {
         background: white !important;
         z-index: 9999;
         overflow: hidden;
+      }
+
+      #printable-page #printable-canvas {
+        width: 100% !important;
+        height: 100% !important;
       }
       
       /* Hide guidelines or placeholders if needed */

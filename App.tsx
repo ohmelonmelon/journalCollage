@@ -1,18 +1,20 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { DEFAULT_PRESET } from './constants';
+import { DEFAULT_PRESET, PRESETS } from './constants';
 import { PresetConfig, PhotoData } from './types';
 import Sidebar from './components/Sidebar';
 import Canvas from './components/Canvas';
 import ZoomToolbar from './components/ZoomToolbar';
 import { injectPrintStyles } from './utils/printUtils';
 import { useHistory } from './hooks/useHistory';
+import { persistPhotos, restorePhotos, savePresetId, loadPresetId } from './utils/storage';
 
 const App: React.FC = () => {
   const [currentPreset, setCurrentPreset] = useState<PresetConfig>(DEFAULT_PRESET);
-  
+
   // Use history hook for photos state
   const {
     state: photos,
+    setState: replacePhotos,
     undo,
     redo,
     canUndo,
@@ -22,7 +24,46 @@ const App: React.FC = () => {
 
   const [selectedCellId, setSelectedCellId] = useState<string | null>(null);
   const [viewportScale, setViewportScale] = useState(1);
+  const [isDragOver, setIsDragOver] = useState(false);
+  const [isStorageReady, setIsStorageReady] = useState(false);
   const canvasContainerRef = useRef<HTMLDivElement>(null);
+
+  // Prevent browser pinch-to-zoom via trackpad (wheel + ctrlKey on Chrome/Firefox/modern Safari)
+  useEffect(() => {
+    const onWheel = (e: WheelEvent) => { if (e.ctrlKey) e.preventDefault(); };
+    document.addEventListener('wheel', onWheel, { passive: false });
+    return () => document.removeEventListener('wheel', onWheel);
+  }, []);
+
+  // Restore state from IndexedDB on first load
+  useEffect(() => {
+    const savedPresetId = loadPresetId();
+    if (savedPresetId && PRESETS[savedPresetId]) {
+      setCurrentPreset(PRESETS[savedPresetId]);
+    }
+    restorePhotos()
+      .then((restored) => {
+        if (restored.size > 0) replacePhotos(restored);
+      })
+      .catch((error) => {
+        console.error('Failed to restore photos:', error);
+      })
+      .finally(() => setIsStorageReady(true));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Auto-save state to IndexedDB whenever photos change (debounced 600ms)
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (!isStorageReady) return;
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      persistPhotos(photos).catch((error) => {
+        console.error('Failed to save photos:', error);
+      });
+    }, 600);
+    return () => { if (saveTimerRef.current) clearTimeout(saveTimerRef.current); };
+  }, [photos, isStorageReady]);
 
   // Initialize Print Styles
   useEffect(() => {
@@ -32,19 +73,17 @@ const App: React.FC = () => {
   // Handle Resize to fit canvas
   const handleResize = useCallback(() => {
     if (canvasContainerRef.current) {
-      const containerW = canvasContainerRef.current.clientWidth - 80; // Padding
-      const containerH = canvasContainerRef.current.clientHeight - 80;
-      
-      // Convert mm to px approx (1mm ~ 3.78px) to guess required scale
+      // Clamp to 0 to guard against sidebar overflowing available width at high browser zoom
+      const containerW = Math.max(0, canvasContainerRef.current.clientWidth - 80);
+      const containerH = Math.max(0, canvasContainerRef.current.clientHeight - 80);
+
       const mmToPx = 3.78;
       const paperW = currentPreset.paperWidthMm * mmToPx;
       const paperH = currentPreset.paperHeightMm * mmToPx;
 
-      const scaleW = containerW / paperW;
-      const scaleH = containerH / paperH;
-      
-      // Use the smaller scale to fit, max 1.2 to avoid getting too huge on big screens
-      setViewportScale(Math.min(Math.min(scaleW, scaleH), 1.2));
+      const scale = Math.min(containerW / paperW, containerH / paperH);
+      // Keep a minimum of 0.05 so the canvas never collapses to invisible
+      setViewportScale(Math.max(0.05, Math.min(scale, 1.2)));
     }
   }, [currentPreset]);
 
@@ -179,6 +218,56 @@ const App: React.FC = () => {
       setPhotos(newMap);
   };
 
+  const handleBatchImport = useCallback(async (files: FileList) => {
+    const fileArray = Array.from(files);
+
+    // Find empty cells in row-major order
+    const emptyCells: string[] = [];
+    for (let row = 0; row < currentPreset.rows; row++) {
+      for (let col = 0; col < currentPreset.cols; col++) {
+        const cellId = `${row}-${col}`;
+        const existing = photos.get(cellId);
+        if (!existing?.imageUrl) emptyCells.push(cellId);
+      }
+    }
+
+    const toFill = Math.min(fileArray.length, emptyCells.length);
+    if (toFill === 0) return;
+
+    const MM_TO_PX = 3.78;
+    const cellW = currentPreset.cellWidthMm * MM_TO_PX;
+    const cellH = currentPreset.cellHeightMm * MM_TO_PX;
+
+    const loadPromises = fileArray.slice(0, toFill).map((file, index) =>
+      new Promise<{ cellId: string; photoData: PhotoData }>((resolve) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          const scale = Math.max(cellW / img.naturalWidth, cellH / img.naturalHeight);
+          resolve({
+            cellId: emptyCells[index],
+            photoData: {
+              id: emptyCells[index],
+              file,
+              imageUrl: url,
+              nativeWidth: img.naturalWidth,
+              nativeHeight: img.naturalHeight,
+              scale,
+              x: (cellW - img.naturalWidth * scale) / 2,
+              y: (cellH - img.naturalHeight * scale) / 2,
+            },
+          });
+        };
+        img.src = url;
+      })
+    );
+
+    const results = await Promise.all(loadPromises);
+    const newMap = new Map(photos);
+    results.forEach(({ cellId, photoData }) => newMap.set(cellId, photoData));
+    setPhotos(newMap);
+  }, [photos, setPhotos, currentPreset]);
+
   const handleClear = () => {
     if (window.confirm('确定要清空所有内容吗？')) {
       setPhotos(new Map());
@@ -206,10 +295,12 @@ const App: React.FC = () => {
         currentPreset={currentPreset}
         onPresetChange={(p) => {
             setCurrentPreset(p);
+            savePresetId(p.id);
             setPhotos(new Map());
             setSelectedCellId(null);
         }}
         photoCount={Array.from(photos.values()).filter((p: PhotoData) => p.imageUrl).length}
+        onBatchImport={handleBatchImport}
         onClear={handleClear}
         onPrint={handlePrint}
         undo={undo}
@@ -239,10 +330,30 @@ const App: React.FC = () => {
         </div>
 
         {/* Scrollable Canvas Area */}
-        <div 
+        <div
             ref={canvasContainerRef}
-            className="flex-1 overflow-auto flex items-center justify-center p-10 custom-scrollbar"
+            className={`flex-1 overflow-auto flex items-center justify-center p-10 custom-scrollbar relative transition-colors duration-150 ${isDragOver ? 'bg-indigo-50' : ''}`}
+            onDragOver={(e) => {
+              if (e.dataTransfer.types.includes('Files')) {
+                e.preventDefault();
+                setIsDragOver(true);
+              }
+            }}
+            onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setIsDragOver(false); }}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDragOver(false);
+              const files = e.dataTransfer.files;
+              if (files.length > 0) handleBatchImport(files);
+            }}
         >
+          {isDragOver && (
+            <div className="absolute inset-0 z-50 flex items-center justify-center pointer-events-none">
+              <div className="bg-white border-2 border-dashed border-indigo-400 rounded-2xl px-12 py-8 text-indigo-500 text-lg font-medium shadow-lg">
+                松开以导入图片
+              </div>
+            </div>
+          )}
           <Canvas 
             preset={currentPreset}
             photos={photos}

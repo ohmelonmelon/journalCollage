@@ -1,12 +1,13 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { PresetConfig } from '../types';
 import { PRESETS } from '../constants';
-import { Trash2, Printer, LayoutGrid, Scissors, Move, MousePointerClick, Undo2, Redo2 } from 'lucide-react';
+import { Trash2, Printer, LayoutGrid, Scissors, Move, MousePointerClick, Undo2, Redo2, Images, CheckCircle2 } from 'lucide-react';
 
 interface SidebarProps {
   currentPreset: PresetConfig;
   onPresetChange: (preset: PresetConfig) => void;
   photoCount: number;
+  onBatchImport: (files: FileList) => void;
   onClear: () => void;
   onPrint: () => void;
   undo: () => void;
@@ -19,6 +20,7 @@ const Sidebar: React.FC<SidebarProps> = ({
   currentPreset,
   onPresetChange,
   photoCount,
+  onBatchImport,
   onClear,
   onPrint,
   undo,
@@ -26,6 +28,8 @@ const Sidebar: React.FC<SidebarProps> = ({
   canUndo,
   canRedo
 }) => {
+  const batchInputRef = useRef<HTMLInputElement>(null);
+
   return (
     <div className="w-80 bg-white border-r border-gray-200 h-screen flex flex-col shadow-[4px_0_24px_rgba(0,0,0,0.02)] z-20">
       {/* Header */}
@@ -82,6 +86,25 @@ const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
+        {/* Print Size Check */}
+        <div className="rounded-xl p-4 border border-emerald-100 bg-emerald-50/70">
+          <div className="flex items-center gap-2 mb-2">
+            <CheckCircle2 size={16} className="text-emerald-600" />
+            <h3 className="text-sm font-semibold text-emerald-900">打印尺寸自检</h3>
+          </div>
+          <div className="space-y-1 text-xs text-emerald-900/80">
+            <p>
+              当前预设：<span className="font-semibold">{currentPreset.name}</span>
+            </p>
+            <p>
+              页面尺寸：<span className="font-mono font-semibold">{currentPreset.paperWidthMm} × {currentPreset.paperHeightMm} mm</span>
+            </p>
+            <p className="leading-relaxed text-emerald-900/70">
+              导出 PDF 前请确认打印对话框里的纸张尺寸与这里一致。若看到 105 × 148 mm，说明纸张仍被当成 A6 了。
+            </p>
+          </div>
+        </div>
+
         {/* Preset Selector */}
         <div className="space-y-3">
           <label className="text-sm font-semibold text-gray-700 flex items-center gap-2">
@@ -127,12 +150,36 @@ const Sidebar: React.FC<SidebarProps> = ({
                     <Move size={14} className="mt-0.5 text-gray-400" />
                     <span>拖拽移动图片位置</span>
                 </li>
+                <li className="flex items-start gap-2.5">
+                    <Images size={14} className="mt-0.5 text-gray-400" />
+                    <span>批量导入：按顺序自动填入空格</span>
+                </li>
             </ul>
         </div>
       </div>
 
       {/* Footer Actions */}
       <div className="p-6 bg-white border-t border-gray-100 space-y-3">
+        <input
+          ref={batchInputRef}
+          type="file"
+          multiple
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files && e.target.files.length > 0) {
+              onBatchImport(e.target.files);
+              e.target.value = '';
+            }
+          }}
+        />
+        <button
+          onClick={() => batchInputRef.current?.click()}
+          className="w-full bg-white border border-indigo-200 text-indigo-600 hover:bg-indigo-50 py-2.5 rounded-lg font-medium transition-colors flex items-center justify-center gap-2 text-sm"
+        >
+          <Images size={16} />
+          批量导入图片
+        </button>
         <button
           onClick={onPrint}
           className="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-3 rounded-lg font-medium shadow-sm hover:shadow-md transition-all flex items-center justify-center gap-2 active:scale-95"

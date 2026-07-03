@@ -1,5 +1,12 @@
 import { useState, useCallback } from 'react';
 
+const MAX_HISTORY_ENTRIES = 100;
+
+interface HistoryState<T> {
+  entries: T[];
+  index: number;
+}
+
 interface UseHistoryResult<T> {
   state: T;
   setState: (newState: T) => void;
@@ -11,47 +18,53 @@ interface UseHistoryResult<T> {
 }
 
 export function useHistory<T>(initialState: T): UseHistoryResult<T> {
-  const [history, setHistory] = useState<T[]>([initialState]);
-  const [index, setIndex] = useState(0);
+  const [history, setHistory] = useState<HistoryState<T>>({
+    entries: [initialState],
+    index: 0,
+  });
 
-  // The current state is always history[index]
-  const state = history[index];
+  const state = history.entries[history.index];
 
-  // Navigate back
   const undo = useCallback(() => {
-    setIndex((prev) => Math.max(0, prev - 1));
+    setHistory((prev) => ({
+      ...prev,
+      index: Math.max(0, prev.index - 1),
+    }));
   }, []);
 
-  // Navigate forward
   const redo = useCallback(() => {
-    setIndex((prev) => Math.min(history.length - 1, prev + 1));
-  }, [history.length]);
+    setHistory((prev) => ({
+      ...prev,
+      index: Math.min(prev.entries.length - 1, prev.index + 1),
+    }));
+  }, []);
 
-  // Add new state and truncate future
   const pushState = useCallback((newState: T) => {
     setHistory((prev) => {
-      const newHistory = prev.slice(0, index + 1);
-      return [...newHistory, newState];
+      const entries = [...prev.entries.slice(0, prev.index + 1), newState];
+      const limitedEntries = entries.slice(-MAX_HISTORY_ENTRIES);
+      return {
+        entries: limitedEntries,
+        index: limitedEntries.length - 1,
+      };
     });
-    setIndex((prev) => prev + 1);
-  }, [index]);
+  }, []);
 
-  // Direct set (replace current) - rarely used in undo/redo pattern but good to have
   const setState = useCallback((newState: T) => {
-      setHistory(prev => {
-          const newHistory = [...prev];
-          newHistory[index] = newState;
-          return newHistory;
-      });
-  }, [index]);
+    setHistory((prev) => {
+      const entries = [...prev.entries];
+      entries[prev.index] = newState;
+      return { ...prev, entries };
+    });
+  }, []);
 
   return {
     state,
     setState,
     undo,
     redo,
-    canUndo: index > 0,
-    canRedo: index < history.length - 1,
+    canUndo: history.index > 0,
+    canRedo: history.index < history.entries.length - 1,
     pushState
   };
 }
