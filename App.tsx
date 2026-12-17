@@ -4,6 +4,7 @@ import { PresetConfig, PhotoData } from './types';
 import Sidebar from './components/Sidebar';
 import Canvas from './components/Canvas';
 import ZoomToolbar from './components/ZoomToolbar';
+import { SingleCharacterControls } from './components/SingleCharacterCaption';
 import { injectPrintStyles } from './utils/printUtils';
 import { useHistory } from './hooks/useHistory';
 import { persistPhotos, restorePhotos, savePresetId, loadPresetId } from './utils/storage';
@@ -138,7 +139,8 @@ const App: React.FC = () => {
 
   useEffect(() => {
     const handlePaste = async (e: ClipboardEvent) => {
-      if (!selectedCellId) return;
+      if (!selectedCellId || (e.target instanceof Element &&
+        e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))) return;
       const items = e.clipboardData?.items;
       if (!items) return;
       await processPaste(items, selectedCellId);
@@ -328,6 +330,15 @@ const App: React.FC = () => {
                 </div>
             )}
         </div>
+
+        {selectedPhoto?.imageUrl && (
+          <div key={selectedPhoto.id} className="no-print shrink-0">
+            <SingleCharacterControls
+              caption={selectedPhoto.characterCaption}
+              onChange={(characterCaption) => updatePhoto(selectedPhoto.id, { characterCaption })}
+            />
+          </div>
+        )}
 
         {/* Scrollable Canvas Area */}
         <div

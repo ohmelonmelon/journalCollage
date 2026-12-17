@@ -1,6 +1,7 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { PhotoData, PresetConfig } from '../types';
 import { Image as ImageIcon, Upload, Clipboard } from 'lucide-react';
+import { SingleCharacterOverlay } from './SingleCharacterCaption';
 
 interface GridCellProps {
   id: string;
@@ -325,6 +326,10 @@ const GridCell: React.FC<GridCellProps> = ({
         </div>
       )}
       
+      {photoData?.imageUrl && photoData.characterCaption && (
+        <SingleCharacterOverlay caption={photoData.characterCaption} preset={preset} />
+      )}
+
       {isSelected && (
         <div className="absolute inset-0 border-2 border-blue-500 pointer-events-none no-print" />
       )}
