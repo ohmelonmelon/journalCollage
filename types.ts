@@ -18,10 +18,18 @@ export interface PresetConfig {
   totalCells: number;
 }
 
+export interface CharacterCaption {
+  character: string;
+  color: string;
+  position: 'top-left' | 'top-right' | 'center' | 'bottom-left' | 'bottom-right';
+  size: 'small' | 'medium' | 'large';
+}
+
 export interface PhotoData {
   id: string; // usually index like "0-0"
   file: File | null;
   imageUrl: string | null;
+  characterCaption?: CharacterCaption;
   
   // Transform data
   x: number; // Translate X in pixels (relative to cell)

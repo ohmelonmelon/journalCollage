@@ -18,3 +18,7 @@ View your app in AI Studio: https://ai.studio/apps/drive/12N8S1RYgJEORTe6vSMksDp
 2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
 3. Run the app:
    `npm run dev`
+
+## 单字句号
+
+选中一张已导入的照片，在上方「单字句号」输入一个汉字（例如「冷」），画布会自动显示「冷。」。可以调整颜色、位置和字号，也可以移除贴字。贴字跟随当前照片格保存，支持撤销、重做，并会一起导出为 PDF。
